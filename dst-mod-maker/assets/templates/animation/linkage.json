@@ -1,0 +1,36 @@
+{
+  "bank": "test_linkage",
+  "build": "test_linkage",
+  "fps": 24,
+  "bones": [
+    {"name":"base"},
+    {"name":"arm", "parent":"base", "length":56},
+    {"name":"rod", "parent":"arm", "length":42},
+    {"name":"end", "parent":"rod", "x":42}
+  ],
+  "sprites": [
+    {"name":"tip", "bone":"end", "solid":[14,14,"#E76F51"]},
+    {"name":"pin", "bone":"rod", "solid":[12,12,"#264653"]},
+    {"name":"upper", "bone":"arm", "solid":[56,10,"#2A9D8F"], "pivot":[0,5]},
+    {"name":"lower", "bone":"rod", "solid":[42,8,"#E9C46A"], "pivot":[0,4]},
+    {"name":"hub", "bone":"base", "solid":[14,14,"#264653"]}
+  ],
+  "clips": [
+    {
+      "name": "reach",
+      "frames": 25,
+      "events": [{"frame":12, "name":"contact"}],
+      "tracks": {
+        "base":[{"frame":0,"y":0,"ease":"smooth"},{"frame":12,"y":6,"ease":"smooth"},{"frame":24,"y":0}],
+        "end":[{"frame":0,"angle":0},{"frame":24,"angle":180}]
+      },
+      "ik": [
+        {"upper":"arm","lower":"rod","bend":1,"target":[
+          {"frame":0,"x":42,"y":-32,"ease":"smooth"},
+          {"frame":12,"x":90,"y":10,"ease":"smooth"},
+          {"frame":24,"x":42,"y":-32}
+        ]}
+      ]
+    }
+  ]
+}

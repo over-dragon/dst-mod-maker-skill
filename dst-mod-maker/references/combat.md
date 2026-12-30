@@ -10,7 +10,7 @@
 
 - 游戏内武器的普通攻击查 `components/weapon.lua` 的 SetDamage/SetRange/OnAttack/LaunchProjectile、`components/combat.lua:DoAttack`，以及同类原版 prefab；分清发射、命中、资源消耗和攻击动画的职责。
 - 目标实体的直线/追踪投射物查 projectile.lua 的 Throw、Hit 与原版 `prefabs/blowdart.lua`；按世界点抛物或落地效果查 complexprojectile.lua 的 Launch/Hit 以及 `prefabs/bomb_lunarplant.lua`。按实际行动选择组件，核对碰撞、攻击者归属、命中/未命中、取消和实体移除路径。
-- 范围效果查 combat.lua 的 DoAreaAttack 及原版同类效果调用；按需求明确目标筛选、距离与每个目标的结算次数，确保服务端只结算一次并协调投射物的动画、特效和生命周期。纯表现 FX 见 `anim_symbols.md`。
+- 范围效果查 `components/combat.lua:DoAreaAttack` 的两个分支。普通范围搜索排除中心目标和攻击者，末参 `onlyontarget` 为真时只处理目标本身。核对 `validfn(目标, 攻击者)`、距离、敌我和主攻击是否已结算。命中计数在调用 `GetAttacked_Internal` 后累加，实际掉血另核对伤害拒绝、吸收和生命值。验证中心目标、范围内外目标、免伤和重复命中。纯表现 FX 见 `anim_symbols.md`。
 
 ## 生存状态
 

@@ -6,7 +6,7 @@
 
 | 需求 | 官方 prefab |
 |---|---|
-| 物品轮盘、直接指令加选点 | `prefabs/abigail_flower.lua` + `ghostcommand_defs.lua` |
+| 物品轮盘、直接指令加选点 | `prefabs/abigail_flower.lua` + `prefabs/ghostcommand_defs.lua` |
 | 魔法书、目标位置与效果 | `prefabs/waxwelljournal.lua` |
 | 技能解锁轮盘与不同冷却 | `prefabs/willow_ember.lua` |
 | 遥控器、多种 AOE 选点 | `prefabs/winona_remote.lua` |
@@ -24,6 +24,8 @@
 
 ## 3 根据交互选择执行链
 
+单一法杖施法先查 `actions.lua:ACTIONS.CASTSPELL.fn` 和 `components/spellcaster.lua:CanCast/CastSpell`。`SetSpellFn` 负责效果，`SetOnSpellCastFn` 在效果之后调用。`SetCanCastFn` 的检查取决于目标、坐标和 `canuse*` 分支，尤其要确认从物品栏直接施法时的条件。多指令轮盘再按下表选择。
+
 | 类型 | 官方入口 |
 |---|---|
 | 展开轮盘 | `ACTIONS.USESPELLBOOK`，`componentactions.lua` → spellbook/OpenSpellBook → HUD |
@@ -40,8 +42,8 @@
 ## 4 冷却、限制和恢复
 
 - 轮盘的开放资格、可选状态和实际结算是不同阶段。客户端展示/选点只读可用状态，服务端执行时重新核对使用者、物品所有权、选中指令合法性、技能、目标/距离、资源与冷却，避免取到已失效的指令或重复结算。直接复用的官方动作也要确认其条件适用于本功能。
-- 动态增删指令要核查 `spellbook:SelectSpell` 失败时的旧状态，以及 inventory:CastSpellBookFromInv 是否检查选择结果；避免使用失效 ID 沿用旧 spellaction/SpellFn。
-- `components/spellbookcooldowns.lua` 管理冷却；查 `prefabs/player_common.lua` 与 `prefabs/willow_ember.lua` 的 RestartSpellCooldown/IsInCooldown/GetSpellCooldownPercent。按 `widgets/wheel.lua` 的 checkcooldown、anims.cooldown/disabled 配套字段提供真实轮盘状态，不能把轮盘禁用态当作服务端冷却校验。
+- `spellbook:SelectSpell` 先写选中 ID，找不到项时直接返回 false，不会调用新项的 `onselect`。`inventory:CastSpellBookFromInv` 未按该返回值中止。动态删项或换序后，在真实结算入口验证当前 ID 仍对应预期指令，避免沿用旧 `spellaction/SpellFn`。
+- `prefabs/player_common.lua` 挂载 `spellbookcooldowns`，实现查 `components/spellbookcooldowns.lua`。从 `prefabs/ghostcommand_defs.lua` 或 `prefabs/willow_ember.lua` 追 `IsInCooldown/RestartSpellCooldown/GetSpellCooldownPercent`。区分公共冷却和单指令冷却，按 `widgets/wheel.lua` 的 checkcooldown、anims.cooldown/disabled 显示状态，服务端仍需检查冷却。
 - 检查指令切换、关闭轮盘、物品转移/卸下、目标变化、受击/死亡等路径；有瞄准、音效、动作锁定时按实际生命周期清理。复用官方已有 UI、动作和 RPC 优先。
 
 ## 5 扩展已有轮盘

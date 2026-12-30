@@ -2,40 +2,48 @@
 
 ## 1. 自检与交付
 
-源码核对、Lua 静态解析和资源结构检查都不能代替游戏运行。交付时简述已做的检查及尚未验证的游戏行为，提供针对本次功能的验收步骤（见 `workflow.md` §5）。游戏测试由用户完成；涉及联机时建议远端客机另行确认。
+先核对当前运行副本、加载路径和游戏版本，再用适合的静态检查。开发任务按 `workflow.md` §5 和 [测试与验收](testing.md) 主动运行可用的项目回归和隔离测试。交付说明实际结果、运行环境、替身和未测边界。按用户要求只做审查时给出证据与修法，保留原文件。
 
-## 2. 静态自检脚本：`scripts/check_mod.py`
+## 2. 静态检查脚本
 
-纯标准库、只读、无需装 luaparser／lupa。做的事：
-
-- **Lua 5.1 静态解析**：自动寻找 `luac5.1`、`luac-5.1`、`luac` 或兼容 Lua 5.1 解释器，并检查版本；使用 `luac -p` 或只 `loadfile` 编译，不运行模组。其它版本（例如 Lua 5.4）不能冒充 5.1。无匹配解析器或指定 `--no-luac` 时只做词法/块配对扫描，识别普通/长字符串与注释；无法证明 Lua 语法正确。即使 5.1 解析通过，Klei 自定义的引擎运行时仍须另验。
-- **资源路径核对**：检测常见 `Asset(...)` 字面量路径是否精确存在于模组目录，不把其他目录中的同名文件算作匹配；动态或转义路径标未查，模组目录不存在的路径标未解析（可能来自官方或其他资源）。只验证存在性，不证明资源内容和引擎解析契约。
-- **XML 图集纹理**：检查模组目录内 Atlas XML 中的 Texture filename 相对于 XML 的文件是否存在（Element 名称不当作文件名）。`ATLAS_TEXTURE_UNRESOLVED` 为本地纹理缺失，`ATLAS_TEXTURE_UNCHECKED` 为缺少声明、非相对或无法在模组内核实的路径，`XML_UNCHECKED` 为 XML 读取或解析失败；分别统计，不改变 Lua 语法退出码。通过不证明纹理格式、UV、引擎解析或实际 UI 显示正确。
-
-用法：
+涉及资源时另跑 `python -B scripts/check_assets.py "<模组目录>" --json`。该命令的退出码、动态引用和外部资源边界见 [资源与 Lua 联合检查](asset_validation.md)。下表仅针对 `check_mod.py`。
 
 ```bash
-python scripts/check_mod.py <模组目录> [--no-luac | --luac <Lua5.1工具>] [--new-mod] [--json]
+python scripts/check_mod.py "<模组目录>" --json
+python scripts/check_mod.py "<模组目录>" --new-mod --json
 ```
 
-退出码：**0** = 所有 Lua 文件被兼容 5.1 解析器实际解析且无解析错误；**1** = 解析错误或词法疑点（查看 kind 区分）；**2** = 参数/输入错误；**3** = 未全部完成真实解析（只有词法扫描、读取失败或解析器异常）。JSON 的 `file_checks.method` 逐文件记录 `lua51_parse`、`heuristic_only` 或 `unreadable`；资源未解析/未查单独计数，不改变语法退出码。0 也不是整体 PASS。
+纯标准库，只读。自动查找 Lua 5.1 解析器。可用 `--luac <可执行文件>` 显式选择，或 `--no-luac` 只做词法扫描。解析使用 `luac -p` 或 `loadfile`，不执行模组代码。Lua 5.4 的检查不能代替 5.1。无兼容解析器时继续可完成的工作，如实说明限制。
 
-新建或整体重构任务使用 `--new-mod`，额外报告 `new_mod` 提示：入口直接导入 postinit、装配层直接调用常见 hook API、手工 RegisterSinglePrefab、公共表不在 init、init 与 prefab 字面量资产声明重复、`AddRecipe2` 无显式分类、字面量 `Ingredient` 不在注解及本地字面量 Prefab 声明。普通局部修改按实际结构选择。提示不改变语法退出码，也无法判断任意共享表包装、执行端、动态注册及函数调用契约；注解可能滞后、特殊写法可能有意如此，核对当前源码及依赖后处理。
+| 退出码 | 如何解释 |
+|---|---|
+| 0 | 所有 Lua 由 5.1 解析器实际解析，未发现语法错误。仍需单独看资源和约定提示 |
+| 1 | 语法错误或词法疑点，查 `SYNTAX_ERROR` 和 `SYNTAX_SUSPECT` 区分 |
+| 2 | 参数、输入、显式指定的解析器或源码不可用 |
+| 3 | 未全部实际解析。看 `file_checks.method` 中的 `heuristic_only`、`unreadable` 和 `syntax` 中的具体原因 |
 
-按任务需要运行，并如实报告方法、未解析文件、资源未查项及引擎内未测风险，不因用户熟练程度区别验证质量。
-
-`--new-mod` 还按原版 `mods.lua` 的规则检查字面量 `modimport` 路径，从模组根目录查找，缺少 `.lua` 后缀时自动补上。`MODIMPORT_MISSING` 给出缺失文件和调用行；动态表达式、含转义或无法在模组内核实的路径记为 `MODIMPORT_UNCHECKED`。两者均为提示，沿用上面的语法退出码。
+- 非 UTF-8 文本标记 `ENCODING_FALLBACK`，替换字符只用于辅助扫描，5.1 解析器读取原文件。Lua 字节码跳过并标记 `LUA_BYTECODE_UNSUPPORTED`。词法检查通过不能证明语法有效。
+- `assets` 核对常见字面量 Asset 路径及大小写，包括 SOUNDPACKAGE、动态动画、脚本和字体。`ASSET_UNRESOLVED` 还要回查原版和依赖资源。动态、转义、未知类型或按名称注册的资源标 `ASSET_UNCHECKED`。检查 XML 的 Texture filename 相对图集路径，区分 `ATLAS_TEXTURE_UNRESOLVED`、`ATLAS_TEXTURE_UNCHECKED` 和 `XML_UNCHECKED`。文件存在也要核对格式、图名、UV 和实际显示。
+- 新建或整体重构用 `--new-mod`。`new_mod` 提示入口、装配层 hook、公共声明、手工注册、重复资源、配方分类和材料疑点。字面量 `modimport` 从模组根目录核对，自动补 .lua 后缀，区分 `MODIMPORT_MISSING` 和 `MODIMPORT_UNCHECKED`。普通局部修改按需使用，不用结构提示推断运行错误。
+- 材料检查与 [源码检索](api_signatures.md) 共用选源规则，额外选源参数仅随 `--new-mod` 使用。`ingredient_source` 记录来源、版本、状态及 `matches` 命中位置。检查本地 `Prefab`、当前原版 `recipes.lua` 的 `Ingredient` 与 `prefabs/` 的 `Prefab` 字面量。仅有同名文件无法证明 ID 已注册。`INGREDIENT_UNVERIFIED` 表示在已查范围无直接依据，`INGREDIENT_UNCHECKED` 表示动态表达式或缺可用证据。继续检查工厂生成、依赖注册、物品能否入包及制作扣料，勿自动替换 ID。
+- 资源和工程提示不影响语法退出码。工具无法完整验证 modinfo 执行环境、PrefabFiles 加载、语言键、回调参数、跨端顺序及运行时注册。仍要对照最终代码与调用方。
 
 ## 3. 崩溃与性能排查
 
-**崩溃排查**：先取**第一条**相关错误、完整堆栈和前置警告，后面的连锁 nil 通常不是根因；沿堆栈进模组代码，用当前源码查原版调用契约，别只在报错行加 nil 判断，也别用 `pcall` 包整段逻辑或无条件 nil return 掩盖状态损坏。展开顺序：入口 → Hook → Prefab → Component/Replica → Action/SG → RPC/UI → 保存路径；先查崩溃、存档损坏、非法客户端写入，再查初始同步、任务/事件清理、退出与旧档路径，最后看资源、本地化、性能。堆栈里 `workshop-<id>` 的 `<id>` 是创意工坊模组号，映射到 `<workshop-root>/<id>`，不是 `mods/workshop-<id>`。
+[加载与运行排错](troubleshooting.md) 包含日志工具、入口与禁用流程。沿首条相关堆栈查根因，避免用无条件 nil 返回或大段 pcall 掩盖状态损坏。`workshop-<id>` 要结合实际启动路径和内容目录定位，不能仅凭同名文件认定加载副本。
 
-日志位置与回传要求见 `workflow.md` §5。
+性能问题先用同一可复现场景测量。区分服务端、网络和客户端，核对高频实体查找、更新任务、重复监听、RPC 数量、UI 刷新与清理。修改后用相同条件对照，并检查玩法结果。
 
-**性能剖析**：先根据可重复场景、日志或实际数据定位热点，再按服务端、网络、客户端检查高频实体查找、更新任务、UI 刷新和对象清理。按实测结果减少不必要的更新、搜索或分配；保持权威逻辑正确。
+## 4. 发布前检查与版本升级复核
 
-## 4. 发布前检查与版本升级复核（流程的尾巴）
+发布前按影响复核 modinfo、配置、资源、生命周期、存档、界面、联机和本地化。角色名单和图标消费者查当前实现。保留现有 mod.manifest 和 Workshop 内容。发布、安装、打包按用户授权范围处理。
 
-**发布前**：按本次改动过一遍 modinfo／配置、资源注册路径、生命周期与存档、资源引用、界面／联网、本地化。角色清单从当前源码取；modicon 与库存图标按实际消费者和资源契约检查；保留 `mod.manifest` 与 Workshop 内容。测试通过不自动等于可发布——作者决定项、未测项、证据路径单列。
+游戏更新后用 `locate_scripts.py --json` 确认源码版本，再查受影响 API 的调用方、时序和资源。维护 skill 工具时在 skill 根运行以下自包含回归，无需安装游戏。测试用例的模拟解析器仅覆盖调用和退出码逻辑。
 
-**版本升级后**：读当前 version.txt，按相关符号重新检查实际 API、调用时机、端别和资源变化；只针对受影响的机制修订与给出验收要点，交付说明本次基准版本。
+```bash
+python -B -m unittest discover -s scripts -p "test_*.py" -v
+```
+
+完整资源回归需 Pillow。默认回归不调用外部编译器。已安装 Windows 版 Mod Tools 时，可在当前 PowerShell 进程设置 `$env:DST_TEST_OFFICIAL="1"` 后再次执行上面的命令，另测官方图片、动画、音频编译和临时模组接入。完成后还原环境变量。
+
+专题或路由变更按 `testing.md` §4 做相应独立任务。

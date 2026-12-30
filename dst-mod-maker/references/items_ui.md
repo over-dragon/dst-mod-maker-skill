@@ -6,7 +6,8 @@
 |---|---|
 | 物品、装备、所有权与库存范围 | `components/inventory.lua`、inventoryitem.lua、equippable.lua 及 replica |
 | 容器容量、UI | `containers.lua:params/widgetsetup`、container.lua、container_replica.lua、`widgets/containerwidget.lua` |
-| 控件与 HUD | `widgets/`、`screens/` 中目标类，modutil.lua:AddClassPostConstruct |
+| 控件、HUD、弹窗、键鼠与手柄焦点 | [界面与输入](ui_screens.md)、`widgets/controls.lua`、`screens/playerhud.lua`、`modutil.lua:AddClassPostConstruct` |
+| 掉落、采集与实际入包数 | [产出与收获](loot.md)、`components/inventory.lua:GiveItem` |
 | 图标或贴图 | `anim_symbols.md` §5 |
 | 配方与扣料 | `crafting.md`、builder.lua |
 
@@ -21,6 +22,6 @@
 ## UI 与动态显示
 
 - AddClassPostConstruct 在 _ctor 后执行。需改构造期首次调用的行为时要检查实际调用点；可参考 `widgets/itemtile.lua:HandleBuffFX`。真正的类/纯表修改按 `api_patterns.md` §1 选型。
-- UI 从 replica、netvar 或已确认存在的客户端组件读取；dirty → 本地事件 → widget 刷新。一次性事件不能替代可恢复的持久开关状态。
+- UI 从 replica、netvar 或已确认存在的客户端组件读取。界面创建或重新打开时先读当前值，后续由 dirty → 本地事件 → widget 刷新。一次性事件不能替代可恢复的持久开关状态。
 - 区分联网图标修改（ChangeImageName）与客户端局部覆盖（SetClientSideInventoryImageOverride），查对应官方调用；图集注册见 `anim_symbols.md`。
 - 物品栏附加动态效果查 itemtile.lua 的 ToggleShadowFX/HandleBuffFX；制作栏相近链查 recipe.lua/recipetile.lua 的 fxover；检查文本查 inspectable.lua 的 GetStatus 与 stringutil.lua。

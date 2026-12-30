@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""Search installed DST Lua source; never mix source and annotation trees."""
+"""Search one selected DST Lua archive or unpacked game snapshot."""
 import argparse
 import fnmatch
-import os
 import re
 import sys
 import zipfile
-from pathlib import Path
 
-from locate_scripts import find_game_root, game_bundle, valid_scripts_dir
+from locate_scripts import configure_stdio, resolve_source, source_prefix
 
-# Official top-level directories in the 762172 source bundle. Unknown trees in a
-# fallback snapshot are intentionally excluded; use the ZIP for newer layouts.
+# Limit unpacked snapshots to known game trees. Prefer the installed ZIP.
 SOURCE_DIRS = {"behaviours", "brains", "cameras", "components", "languages",
                "map", "nis", "prefabs", "scenarios", "screens", "stategraphs",
                "tools", "util", "widgets"}
-EXCLUDED = {"mods", "ai_skill", "references", "lsp-dst", "backup", "third_party"}
+EXCLUDED = {"mods", "ai_skill", "references", "backup", "third_party"}
 
 
 def safe_snapshot_files(base):
@@ -38,10 +35,7 @@ def safe_snapshot_files(base):
 def source_files(bundle, snapshot):
     if bundle:
         with zipfile.ZipFile(bundle) as zf:
-            names = set(zf.namelist())
-            prefix = "scripts/" if "scripts/modutil.lua" in names else ""
-            if not all(prefix + name in names for name in ("modutil.lua", "mods.lua", "entityscript.lua")):
-                raise ValueError("ZIP does not contain the expected official Lua source layout")
+            prefix = source_prefix(zf)
             for name in sorted(zf.namelist()):
                 # Official archives normally use scripts/; permit root-level Lua
                 # in a separately supplied archive with a flat layout.
@@ -75,27 +69,20 @@ def main():
                         re.IGNORECASE if args.ignore_case else 0)
     except re.error as exc:
         ap.error(str(exc))
-    root = find_game_root(args.game_root)
-    if args.game_root and root is None:
-        ap.error("invalid --game-root")
-    bundle = Path(args.scripts_zip) if args.scripts_zip else game_bundle(root)
-    snapshot = valid_scripts_dir(args.scripts_dir or os.environ.get("DST_SCRIPTS_DIR"))
-    if args.scripts_zip and not bundle.is_file():
-        ap.error("invalid --scripts-zip")
-    if args.scripts_dir and snapshot is None:
-        ap.error("invalid --scripts-dir (must contain official source layout)")
-    if args.snapshot:
-        if not snapshot or args.scripts_zip:
-            ap.error("--snapshot requires --scripts-dir or DST_SCRIPTS_DIR; cannot combine with --scripts-zip")
-        bundle = None
+    try:
+        source = resolve_source(args.game_root, args.scripts_zip, args.scripts_dir, args.snapshot)
+    except (ValueError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    bundle, snapshot = source["scripts_zip"], source["scripts_dir"]
     if not bundle and not snapshot:
-        print("ERROR: no official source available. Annotations can answer signatures, not implementation behaviour.", file=sys.stderr)
+        print("ERROR: no Lua source. Supply --game-root, --scripts-zip or --scripts-dir.", file=sys.stderr)
         return 2
     print(f"# source: {bundle or snapshot}", file=sys.stderr)
-    if not bundle:
-        print("# WARNING: unpacked snapshot; version and freshness unverified", file=sys.stderr)
-    elif args.scripts_zip and (not game_bundle(root) or bundle.resolve() != game_bundle(root).resolve()):
-        print("# NOTE: explicit archive; version and freshness unverified", file=sys.stderr)
+    if source["source_version"]:
+        print(f"# source version: {source['source_version']}", file=sys.stderr)
+    else:
+        print("# WARNING: version and freshness unverified", file=sys.stderr)
     hits = 0
     try:
         for name, read_text in source_files(bundle, snapshot):
@@ -123,4 +110,5 @@ def main():
 
 
 if __name__ == "__main__":
+    configure_stdio()
     raise SystemExit(main())

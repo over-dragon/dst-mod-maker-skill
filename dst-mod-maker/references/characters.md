@@ -2,7 +2,7 @@
 
 ## 新角色与修改已有角色
 
-- 新角色由 `main/characters.lua` 装配 `modutil.lua:AddModCharacter`，角色 prefab 放 scripts/prefabs，并通过 PrefabFiles 注册。查 `prefabs/player_common.lua:MakePlayerCharacter` 及最接近的原版角色，区分 common_postinit 的共享声明与 master_postinit 的权威组件初始化。
+- 新角色可在 `main/characters.lua` 调用模组环境的 `AddModCharacter(name, gender, modes)`，角色 prefab 放 scripts/prefabs，并通过 PrefabFiles 注册。按 `modutil.lua` 显式选择 gender（FEMALE、MALE、ROBOT、NEUTRAL 或 PLURAL），避免重复登记性别。modes 用于角色预览，按需传入。查 `prefabs/player_common.lua:MakePlayerCharacter` 及最接近的原版角色，区分 common_postinit 的共享声明与 master_postinit 的权威组件初始化。
 - 修改已有角色优先 AddPrefabPostInit；需要改变全角色共同逻辑才选择全体玩家 hook。数值查 `tuning.lua` 的实际读取点及 health/hunger/sanity 等组件 setter，注意改变上限时当前值、百分比、replica 和 HUD 的契约。
 - 角色选择与查看界面查 `characterutil.lua`、`widgets/redux/characterselect.lua`、characterbio.lua、loadoutselect.lua。运行期角色名、语音和装备符号有各自消费者，查官方角色 prefab、STRINGS 与 `anim_symbols.md`。
 

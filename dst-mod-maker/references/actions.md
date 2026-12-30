@@ -1,6 +1,6 @@
 # 动作系统与地图交互
 
-**非 `instant`** 的自定义动作不是「注册一个 Action 就完事」，是四段闭环，缺一段就点了没反应（`instant=true` 的动作跳过第 ③ 段，见下方分水岭）：
+新增可点击的玩家动作时，分别核对定义、文本、状态与候选收集。排查时先区分没显示、点击后没进入状态和执行时被拒绝。
 
 | 段 | 落点 | 现场查（官方／符号） |
 |---|---|---|
@@ -9,9 +9,17 @@
 | ③ 状态 | `postinit/stategraphs/SGwilson.lua`、`SGwilson_client.lua` | `AddStategraphActionHandler("wilson" \| "wilson_client", ActionHandler(ACTIONS.X, state或deststate函数))`；`deststate` 按实际端别读权威组件、replica 或已确认存在的共享组件 |
 | ④ 收集 | `postinit/componentactions.lua`（由 `main/actions.lua` 转发） | `AddComponentAction` 的类型由实际交互决定，先查 `components/playeractionpicker.lua` 的点击路由及 `componentactions.lua` 各段回调形参，见下表 |
 
-**instant 与普通动作的分界**：查 `actions.lua:Action`、`entityscript.lua:PushBufferedAction` 和 `stategraph.lua:StartAction`。instant 行为直接结算，可不写 SG handler；新建普通的双端非 instant 玩家动作，需要在 `wilson` 与 `wilson_client` 绑定相应状态。预测态可复用官方已有状态。官方 previewaction 兜底可能仍能发送请求，但不会自动提供自定义预测表现。核对实际 Action.instant 与单次 BufferedAction options 的区别。
+### 定义、注册与拒绝
 
-**别漏两端**：普通需要客户端参与的非 instant 玩家动作按两端路径注册；AddComponentAction 的收集注册在参与的两端保持一致，避免 ID 映射不同。官方动作也能改：包装 `ACTIONS.<名>.strfn`，或在收集回调里 `table.remove(actions, i)` 剔除不想要的官方动作。
+- `modutil.lua:AddAction` 的三参形式要求 `str` 为字符串，返回已注册的动作对象，可接着设置 `priority`、`distance` 等字段。需要构造器处理关联字段时用 `Action{...}`，再赋 `id/str/fn` 并调用 `AddAction(action)`。两种形式都会写入 `STRINGS.ACTIONS[id]`，按注册顺序分配模组动作编号，各参与端保持同序。
+- `entityscript.lua:PushBufferedAction` 先检查 `TestForStart`。除特殊动作外，`action.instant` 或本次 `bufferedaction.options.instant` 为真时直接调用 `Do()`。普通非即时玩家动作在 `wilson` 注册服务端状态，涉及预测时核对 `wilson_client` 的对应状态。客户端缺少 handler 时可能走 `previewaction`，不会自动获得自定义表现。
+- `stategraph.lua:StartAction/PreviewAction` 先查 `ActionHandler(action, state, condition)` 的可选 `condition(inst)`。条件拒绝或 `deststate(inst, act)` 返回 nil 时不会进入目标状态。排查执行结果和中断见 [状态图](stategraphs.md)。
+
+### 连续劳作与完工事件
+
+- 区分单击生效、可再次发起动作和目标完工。对照 `SGwilson` 中 `CHOP`、`MINE` 的 `ActionHandler` 和各自的 `PerformBufferedAction` 时间点。成功回调触发时，状态图可能仍有 `prechop`、`premine` 等标签。重发前核对当前角色的动作入口，保留原目标，避免把恢复期的拒绝记成路径或目标失败。
+- 查 `components/workable.lua` 中 `working`、`worked`、`onwork`、`workfinished`、`finishedwork` 的先后。普通岩石在 `prefabs/rocks.lua` 的 `OnWork` 中移除，目标自己的完工监听可能已被清理。可在劳作者上听 `finishedwork`，按 `data.target` 和 `data.action` 关联原任务。涉及掉落或采集数量时另查 [产出和实际入包数](loot.md)。
+- 回归时逐击记录目标 GUID、剩余工作量、手持工具和失败原因。首击后加入更近的目标，中途让工具耗尽，分别验证续作、换工具和目标失效后的重新选择。
 
 ### 组件动作收集：先选交互入口，再定表结构
 
@@ -23,19 +31,34 @@
 | `POINT` | 世界坐标，可能有场景 target |
 | `INVENTORY` | 物品栏或装备格内的物品操作 |
 
-回调参数和允许条件现场读 `componentactions.lua` 对应收集类型。
+模组环境用 `AddComponentAction(actiontype, component, fn)`，`modutil.lua` 自动补 `modname`。上表是五类收集入口，参数读 `componentactions.lua` 对应段。另有 `ISVALID`，由 `EntityScript:IsActionValid` 调 `fn(inst, action, right)`。任一匹配返回 true 即通过，模组返回 false 无法否决已通过的原版判断。
 
-【源码】`components/playeractionpicker.lua` 的 `GetRightClickActions` 先判断 `GetActiveItem()`，走 `GetUseItemActions`（`CollectActions("USEITEM")`）；没有 active item 并持有手部装备时才走 `GetEquippedItemActions`（`CollectActions("EQUIPPED")`）。不能仅凭组件名选择类型。例：装备工具后右键建筑用 EQUIPPED，拖着材料点装备充能用 USEITEM；两者不能混。
+`components/playeractionpicker.lua:GetRightClickActions` 先处理 override、操舵等特殊交互，再区分容器界面、游标持物和手部装备。拖材料点普通目标多走 `USEITEM`，点自己查 `INVENTORY`，点地面查 `POINT`。游标空着右键普通场景目标，先看 `EQUIPPED`，没有候选时通常回到 `SCENE`。要临时过滤动作，查 `PushActionFilter/PopActionFilter`，用同一函数解除。过滤栈只选当前生效的一项，注意与其它过滤器的优先级。
 
-收集阶段只决定是否展示候选动作，使用两端可读的状态；服务端 `Action.fn` 在实际结算时仍校验正确装备/使用物、目标、材料和有效状态，避免动作排队期间条件变化后继续结算。
+收集阶段用两端可读的状态决定是否展示。`bufferedaction.lua:IsValid` 的实例 `validfn` 可在两端运行，`action.validfn` 只在 mastersim 检查。服务端 `Action.fn` 在消耗和发放前仍要核对装备、目标、材料与权限，覆盖排队期间换装或目标失效。
 
-用一张按动作类型分组的表统一注册，天然保证「同类型同组件只注册一次」：
+可直接复制 [动作注册](../assets/main/actions.lua) 和 [候选收集](../assets/postinit/componentactions.lua)。入口顺序和配套文件见 [模组结构](mod_structure.md) §2。使用现有动作时只需转发收集文件，避免重复 AddAction 或重复挂状态。把示例的 SCENE.inspectable 换成实际收集对象与组件，保留其它已注册的候选。
+
+若需要从现有候选中移除多个动作，从末尾向前遍历。正序删除会让原本相邻的下一项前移，可能漏掉它。以下片段只能过滤当前回调执行时已经在列表中的候选。核实实际执行顺序，不能把隐藏候选当作服务端权限检查。
+
+```lua
+for i = #actions, 1, -1 do
+    local action = actions[i]
+    if action == ACTIONS.GIVETOPLAYER or action == ACTIONS.GIVEALLTOPLAYER then
+        table.remove(actions, i)
+    end
+end
+```
+
+下面是收集表片段。假设 `ACTIONS.MY_ACTION` 已注册，目标有 `inspectable`，且两端都能读到所需标签。按实际交互替换标签和条件。
 
 ```lua
 local COMPONENT_ACTIONS = {
     SCENE = {
         inspectable = function(inst, doer, actions, right)
-            table.insert(actions, ACTIONS.MY_ACTION)
+            if right and inst:HasTag("my_mod_target") then
+                table.insert(actions, ACTIONS.MY_ACTION)
+            end
         end,
     },
     USEITEM = {}, POINT = {}, EQUIPPED = {}, INVENTORY = {},

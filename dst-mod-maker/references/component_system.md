@@ -1,6 +1,6 @@
 # 组件体系：判断、落点与现场检索
 
-这份只写**判断与导航**。组件方法签名、参数类型、字段按文件名查 `references/lsp-dst/`（指南 `references/api_signatures.md`）；实现行为、回调时机与行号按符号名 `scripts/grep_source.py` 查当前官方源码。不把 API 清单或行号囤进 skill。
+用 `scripts/grep_source.py` 查当前官方组件、挂载它的 prefab 和实际调用者。源码选择与检索示例见 `api_signatures.md`。
 
 ## 1 组件在模组里的位置
 
@@ -25,23 +25,43 @@
 
 判断顺序：仅需对成功行为作出附加响应时先找官方事件（并确认触发时机、事件源、data 与重复触发）；例如 `components/pickable.lua` 的 `SpawnProductLoot` 向 picker 推 `picksomething`，玩家侧可监听，不必改 `Pick`。能挂官方组件就不写组件；需要改组件实例时用 `AddComponentPostInit`，不直接改 `require` 返回的官方组件类；确实需要自己的状态与生命周期才自定义。轮盘与施法见 `spellwheel.md`。
 
-`AddComponentPostInit` 的回调是 `fn(loadedcmp, self)`（`entityscript.lua` 的 `AddComponent`，组件实例、宿主实体），在构造后执行。**覆盖实例方法用 `function self:Method(args)` 直接定义**（`code_style.md` §4）；包装原方法要核对完整形参与返回值，不因已知签名省略后续返回。
+`entityscript.lua` 的 `AddComponent` 先调用 `ReplicateComponent`，再构造并挂载组件，随后调用 `AddComponentPostInit` 注册的 `fn(cmp, inst)`。第一个参数是组件，第二个是宿主，此时 prefab 可能还没构造完。覆盖实例方法用 `function cmp:Method(args)`，包装时保留完整入参与返回值（`code_style.md` §4）。`OnPostInit` 只在有调用者的特定路径生效，如 `prefabs/world.lua`，普通组件不要靠它初始化。
 
-复刻组件（`components/<名>_replica.lua`）若是 `return Class(...)` 的类表，可按实际时序选择 `AddClassPostConstruct` 做实例扩展；只有明确需类级方法或更早时序才直接 `require` 修改表。见 `api_patterns.md` §1。
+replica（`components/<名>_replica.lua`）若返回类表，可用 `AddClassPostConstruct` 做实例扩展。只有明确需类级方法或更早时序才直接 `require` 修改表。见 `api_patterns.md` §1。
 
 ## 3 自定义组件的落地清单
 
 - 文件放 `scripts/components/<name>.lua`，`Class(function(self, inst) ...)` 定义、末尾 `return`。自定义组件在 prefab 内直接 `inst:AddComponent("<name>")` 挂载，不在 modmain 里逐个注册。
-- 默认值放构造函数。OnSave/OnLoad 只负责持久状态；查 `entityscript.lua:GetPersistData/SetPersistData` 的空表省略规则，别依赖 OnLoad 总会执行。
-- 存档迁移应幂等；实体引用需随存档 ID 恢复，在 OnLoadPostPass 等适当阶段接线。查 entityscript.lua 的读档与引用恢复调用。
-- 生命周期按需要实现，符号名现场在 `entityscript.lua` 核对：`GetDebugString`、`LongUpdate`、`OnEntitySleep` / `OnEntityWake`（需要随休眠停更时按 `engine_invariants.md` §1 处理）、`OnRemoveEntity` 之类清理钩子。
+- 默认值放构造函数。按需实现 `GetDebugString`、`LongUpdate`、`OnEntitySleep` / `OnEntityWake`。拆组件和删实体走不同的清理钩子，见 `engine_invariants.md` §1。
 - 客户端要读组件状态时，二选一：
-  - 写 `<name>_replica.lua` + `AddReplicableComponent("<name>")`（`modutil.lua`），replica 内声明 `net_*` 与 dirty 事件，客户端 `ListenForEvent`；服务端写 `inst.replica.<name>._x:set(...)`。
+  - 写 `<name>_replica.lua`，两端在实体构造前注册 `AddReplicableComponent("<name>")`。replica 声明 `net_*` 和 dirty 事件，服务端写值，客户端监听。`inst.replica.<name>` 受复制标签和时序影响，动态增删时查 `entityreplica.lua` 的 `PrereplicateComponent`、`ValidateReplicaComponent` 和 `ReplicateEntity`。
   - 不写 replica，把状态直接挂到已有实体的 `net_*`（共享 prefab 的构造/PostInit 或 `player_classified`）；在官方组件 PostInit 注入 Get/Set 和事件桥即可。声明 netvar 的路径必须两端都运行，不能仅在服务器组件 PostInit 中声明。两端声明、初始同步与选型见 `api_patterns.md` §2。
 
-## 4 模块边界
+## 4 存读档与引用恢复
 
-复杂的共享业务状态可用自定义组件 + replica + AddReplicableComponent；纯服务端自定义组件无需 replica。已有组件的扩展按 §2；视觉跟随特效见 `anim_symbols.md` §4。
+先分清**普通世界实体**和**玩家会话**。以服务端持久状态为准，客户端通过复制重建表现。旧档可能没有组件数据，`GetPersistData` 还会略过组件返回的空表。`OnLoad(data, newents)` 只恢复自身数据，支持缺字段和重复迁移，别依赖其它组件的加载顺序。
+
+普通世界实体之间的引用参考 `components/trap.lua`。示例只演示一个引用，已有存档字段和引用应合并保留。
+
+```lua
+function Link:OnSave()
+    local target = self.target
+    if target ~= nil and target:IsValid() then
+        return { target = target.GUID }, { target.GUID }
+    end
+end
+
+function Link:LoadPostPass(newents, data)
+    local entry = data.target and newents[data.target]
+    local target = entry and entry.entity
+    self.target = target and target:IsValid() and target or nil
+end
+```
+
+- 组件 `OnSave` 返回数据和引用 ID 列表。实体 `inst.OnSave(inst, data)` 则写入传入的表并返回引用列表。查 `entityscript.lua:GetPersistData` 与 `mainfunctions.lua:SaveGame`。列入引用不会让临时实体自动存档。
+- `SpawnSaveRecord` 填充 `newents`，`gamelogic.lua` 再做第二遍恢复。**组件用 `LoadPostPass(newents, data)`，实体用 `inst.OnLoadPostPass(inst, newents, savedata)`**。用保存的旧 ID 查表，目标缺失时解除关系。若还要绑定事件或更新 replica，走组件自己的 setter。
+- 玩家会话另走 `networking.lua:SerializeUserSession`（不收集引用）和 `mainfunctions.lua:ResumeExistingUserSession`（直接 `SetPersistData`）。不能依赖上述第二遍恢复。需要随玩家重连的关联按 `userid` 重建，见 `engine_invariants.md` §3。
+- 验收覆盖保存重载、目标先被移除、旧档无字段。涉及玩家时再试离线、重连和迁移，确认只接线一次、没有重复效果。
 
 ## 5 三层分工
 
@@ -63,7 +83,7 @@
 | 挂载／卸载／复制 | `entityscript.lua` 的 `AddComponent` / `RemoveComponent`；`entityreplica.lua` 的 `ReplicateComponent` / `OnEntityReplicated` |
 | 生命周期与存档 | `entityscript.lua` 的 `GetPersistData` / `LongUpdate` / `GetDebugString` + 官方组件的 `OnSave` / `OnLoad` |
 | mod 环境 API | `modutil.lua` 的 `AddComponentPostInit` / `AddReplicableComponent` / `AddClassPostConstruct` / `AddBrainPostInit` / `AddSimPostInit` |
-| 某个组件的方法签名 | 官方 `components/<名>.lua`、`components/<名>_replica.lua`；注解库 `scripts/components/members/`、`scripts/replica_components/members/` |
+| 某个组件的方法签名 | 官方 `components/<名>.lua`、`components/<名>_replica.lua` 及实际调用方 |
 | 施法相关 | `spellwheel.md` 中各类官方范例 |
 
 ## 8 常见误判

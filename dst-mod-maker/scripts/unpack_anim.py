@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""解包 DST 官方动画包（Klei Anim v4 / BILD v6）为可读 JSON。纯标准库、只读。
+"""解包 DST 官方动画包（Klei Anim v4 / BILD v6）为可读 JSON。纯标准库。默认输出到终端，-o 只新建文件。
 
 用途：拆开动画资源确认 bank、build、symbol、number、frame、layer 的真实命名及层级，不凭 zip 文件名猜。
 
@@ -22,7 +22,7 @@
 个别旧包 name 未入表会显示 null，属正常，不要臆造名字。
 
 格式依据：dst-lan 的 writeAnimBin/writeBuildBinFull 写入器（即格式定义），
-已用本机 version.txt=762172 的官方动画包逐字节核对。
+仅解析声明支持的格式，游戏更新后按实际包复核。
 """
 import argparse
 import json
@@ -30,6 +30,8 @@ import struct
 import sys
 import zipfile
 from pathlib import Path
+
+from locate_scripts import configure_stdio
 
 
 def _u32(b, o):
@@ -56,7 +58,7 @@ def _read_hash_table(b, o):
     n = _u32(b, o)
     o += 4
     if n > (len(b) - o) // 8:  # sanity: 每条至少 8 字节
-        return out
+        raise ValueError("truncated hash table")
     for _ in range(n):
         h = _u32(b, o)
         o += 4
@@ -74,6 +76,7 @@ def parse_anim_bin(data):
     total_elements, total_frames, total_events, nanims = struct.unpack_from("<IIII", data, 8)
     o = 24
     anims = []
+    seen_frames = seen_events = seen_elements = 0
     for _ in range(nanims):
         name, o = _lstr(data, o)
         facing = data[o]
@@ -96,6 +99,9 @@ def parse_anim_bin(data):
                 o += 4
             neles = _u32(data, o)
             o += 4
+            seen_frames += 1
+            seen_events += nevents
+            seen_elements += neles
             elements = []
             for _ in range(neles):
                 sym = _u32(data, o); o += 4
@@ -111,6 +117,8 @@ def parse_anim_bin(data):
                            "events": events, "elements": elements})
         anims.append({"name": name, "facing": facing, "bank_hash": bank_hash,
                       "fps": fps, "frames": frames})
+    if (seen_frames, seen_events, seen_elements) != (total_frames, total_events, total_elements):
+        raise ValueError("anim.bin: frame, event or element counts do not match header")
     hashes = _read_hash_table(data, o)
     for a in anims:
         a["bank"] = hashes.get(str(a["bank_hash"]))
@@ -128,7 +136,7 @@ def parse_anim_bin(data):
     }
 
 
-def parse_build_bin(data):
+def parse_build_bin(data, *, geometry=False):
     if len(data) < 16 or data[:4] != b"BILD":
         raise ValueError("build.bin: magic != BILD")
     version = _i32(data, 4)
@@ -152,31 +160,46 @@ def parse_build_bin(data):
             duration = _u32(data, o + 4)
             x, y, w, h = struct.unpack_from("<ffff", data, o + 8)
             o += 24  # number, duration, 4 float
-            o += 8   # fi.idx, fi.count
+            start, size = struct.unpack_from("<II", data, o)
+            o += 8
             frames.append({"number": number, "duration": duration,
                            "x": x, "y": y, "w": w, "h": h})
+            if geometry:
+                frames[-1].update(start=start, count=size)
         symbols.append({"symbol_hash": sym_hash, "frames": frames})
     # symbol 表之后是 allVerts 顶点缓冲: u32 count + 每顶点 6 float(24 字节)
     nverts = _u32(data, o)
-    o += 4 + nverts * 24
+    vb = o + 4
+    o = vb + nverts * 24
+    if o > len(data) or sum(len(s["frames"]) for s in symbols) != ntot:
+        raise ValueError("build.bin: truncated vertices or wrong frame count")
     hashes = _read_hash_table(data, o)
     for s in symbols:
         s["name"] = hashes.get(str(s["symbol_hash"]))
-    return {
+    result = {
         "version": version, "build": name, "atlas_pages": pages,
         "declared": {"symbols": nsym, "frames": ntot},
         "symbols": symbols,
     }
+    if geometry:
+        result.update(vertices=list(struct.iter_unpack("<6f", memoryview(data)[vb:o])), hash_names=hashes)
+    return result
 
 
 def load_parts(src):
     """返回 (anim_bytes or None, build_bytes or None)。"""
     if src.suffix.lower() == ".zip":
         with zipfile.ZipFile(src) as z:
-            names = z.namelist()
-            anim = next((z.read(n) for n in names if n.lower().endswith("anim.bin")), None)
-            build = next((z.read(n) for n in names if n.lower().endswith("build.bin")), None)
-            return anim, build
+            entries = {}
+            parents = set()
+            for item in z.infolist():
+                parent, _, name = item.filename.lower().rpartition("/")
+                if name in ("anim.bin", "build.bin"):
+                    if name in entries or (parents and parent not in parents):
+                        raise ValueError("multiple animation sources; select a single animation package")
+                    parents.add(parent)
+                    entries[name] = z.read(item)
+            return entries.get("anim.bin"), entries.get("build.bin")
     raw = src.read_bytes()
     if raw[:4] == b"ANIM":
         return raw, None
@@ -188,27 +211,34 @@ def load_parts(src):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("input", help="DST 动画 zip 或 anim.bin / build.bin")
-    ap.add_argument("-o", "--out", help="输出 JSON 路径（默认 stdout）")
-    ap.add_argument("--summary", action="store_true", help="只打印摘要")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("-o", "--out", help="新建 JSON 文件，不覆盖已有文件")
+    mode.add_argument("--summary", action="store_true", help="只打印摘要")
     args = ap.parse_args()
     src = Path(args.input)
     if not src.is_file():
         print(f"ERROR: no such file: {src}", file=sys.stderr)
         return 2
     try:
+        if args.out:
+            output = Path(args.out)
+            if output.resolve() == src.resolve() or (output.exists() and output.samefile(src)):
+                raise ValueError("output refers to the input file")
         anim_b, build_b = load_parts(src)
-    except zipfile.BadZipFile as e:
-        print(f"ERROR: bad zip {src.name}: {e}", file=sys.stderr)
-        return 1
-    result = {"source": src.name}
-    if anim_b:
-        result["anim"] = parse_anim_bin(anim_b)
-    if build_b:
-        result["build"] = parse_build_bin(build_b)
-    if not anim_b and not build_b:
-        print(f"ERROR: {src.name} 内没有 anim.bin 或 build.bin（纯资源包？）", file=sys.stderr)
+        result = {"source": src.name}
+        if anim_b is not None:
+            result["anim"] = parse_anim_bin(anim_b)
+        if build_b is not None:
+            result["build"] = parse_build_bin(build_b)
+        if len(result) == 1:
+            raise ValueError("missing anim.bin or build.bin; select an individual package, not a bundle")
+        return emit(result, args)
+    except (OSError, zipfile.BadZipFile, struct.error, ValueError, IndexError, KeyError, RuntimeError) as exc:
+        print(f"ERROR: {src.name}: {exc}", file=sys.stderr)
         return 1
 
+
+def emit(result, args):
     if args.summary:
         a = result.get("anim")
         b = result.get("build")
@@ -225,7 +255,8 @@ def main():
     else:
         text = json.dumps(result, ensure_ascii=False, indent=2)
         if args.out:
-            Path(args.out).write_text(text, encoding="utf-8")
+            with Path(args.out).open("x", encoding="utf-8") as out:
+                out.write(text)
             print(f"wrote {args.out}")
         else:
             print(text)
@@ -233,4 +264,5 @@ def main():
 
 
 if __name__ == "__main__":
+    configure_stdio()
     raise SystemExit(main())

@@ -1,77 +1,88 @@
 ---
 name: dst-mod-maker
-description: 制作、修改、优化、审查、调试《饥荒联机版》（Don't Starve Together / DST）Lua 模组及解释 Mod API。适用于玩法、Prefab、组件、动作、状态图、UI、动画资源、存档、联机同步和崩溃排查，按需查当前官方源码与 API 注解。不用于普通游戏攻略。
+description: 制作、修改、优化、审查和调试《饥荒联机版》（Don't Starve Together / DST）Lua 模组，解释 Mod API，定位崩溃与联机差异。支持 PNG 与 TEX 图集打包拆图、Spriter SCML、动画 ZIP 修改与预览、骨骼 IK 和关键帧制作、WAV 与 FMOD 音频工程打包、Lua 与资源联合检查。按需核实当前游戏源码。不用于普通游戏攻略。
 ---
 
 # 饥荒联机版模组制作
 
-把描述中的每个功能点变成完整、可运行、便于维护的模组。负责需求拆解、方案、源码检索、开发和静态自检；游戏内验收由使用者完成，遇到错误按实际日志继续定位。
+按用户目标交付。开发任务逐项落实功能，主动验证能在本地复现的行为。审查、解释或只要求定位原因时保持只读。先确认实际工作副本、运行副本和用户已做的改动。
 
 ## 阅读与执行
 
-**匹配任务和功能后必须实际读取对应资料，再确认官方实现与调用方；具体实现由需求决定。** 只收到技能名称或描述时先打开本文件。复杂任务进入新子系统、改变方案、收到新的纠正或上下文被压缩时，重新读取相关约定；同一阶段已读且仍在上下文中的资料不必反复打开。多阶段工作开始或切换阶段时简短说明实际读取的参考内容、关键官方符号和本阶段重点。资料不可用时说明证据限制。
+先选任务，再按所涉及的功能补读专题。**匹配后实际读取相应章节，查当前原版实现及调用方。** 同一阶段已读、仍在上下文的证据可以复用。新子系统、方案变化、用户纠正或上下文压缩后补读受影响部分。多阶段工作简要说明当前参考依据与重点。
 
 ### 任务路线
 
-下列文件相对 `references/`。按任务性质选择，不必全部阅读。
+文件相对 `references/`。工程组织是本 skill 的约定，特定项目约束和明确需求优先。
 
-| 任务 | 必须阅读 |
+| 任务 | 阅读和执行 |
 |---|---|
-| 新建模组 | `mod_structure.md` §1–5、`code_style.md`、`workflow.md` §1–2；用 `assets/` 适用骨架，默认建在 `<game_root>/mods/` 不重名目录 |
-| 局部修改/优化 | `code_style.md` 相关章节、`workflow.md` §1/§3/§4；保留无关结构和功能 |
-| 整体优化/重构（含「优化这个模组」） | `mod_structure.md`、`code_style.md`、`workflow.md` §3.1/§4；分阶段，采用本 skill 结构，无需再次点名 skill |
-| 审查/解释 | 按范围读技术专题；结构审查读 `mod_structure.md`、`code_style.md`；签名查 `api_signatures.md`；审查本身不修改文件 |
-| 调试/性能排查 | `verification.md` §3、`workflow.md` §5；从第一条相关日志及堆栈追调用链 |
-| 发布/游戏更新 | `verification.md` §4、`workflow.md` §6，按影响范围复核机制 |
+| 新建模组 | `mod_structure.md` §1–5、`code_style.md`、`workflow.md` §1–2。按需取 `assets/` 骨架，默认在 `<game_root>/mods/` 下建不重名目录 |
+| 局部修改或优化 | 读相关 `code_style.md` 章节、`workflow.md` §1 和 §4 相关项。沿原调用链改动，保留无关结构和功能 |
+| 整体优化或重构（含「优化这个模组」） | 读 `mod_structure.md`、`code_style.md`、`workflow.md` §3.1/§4。按依赖分阶段采用本 skill 结构，逐项核对原行为、配置、公开接口和旧档 |
+| 审查 | 按范围读专题与 `workflow.md` §4，结构审查另读结构与风格。可检查模组目录时按 `verification.md` §2 做相关静态检查。按影响列出触发条件、位置、证据、后果与修法，区分已证实问题、待验证风险和风格偏好 |
+| 解释或 API 查询 | 读相关专题和 `api_signatures.md`。用当前源码回答实际端别、参数、调用时机或限制，不展开无关开发流程 |
+| 调试、加载失败、性能 | 读 `verification.md` §3、`troubleshooting.md`。取第一条相关错误、前置警告和完整堆栈，按加载阶段定位 |
+| 兼容与冲突 | 读 `compatibility.md`。查加载顺序、同一写入点和调用结果，必要时用隔离环境做单开、合开对照 |
+| 测试与验收 | 读 `workflow.md` §5、`testing.md`，按功能选已有回归、离线、隔离专服或真实客户端 |
+| 发布前或游戏更新 | 读 `verification.md` §4、`workflow.md` §6。按影响复核，不自动发布 |
 
 ### 功能路线
 
-多个功能可以组合。读对应专题中涉及的部分及列出的官方入口；未列功能先看 `feature_map.md` 查近似机制。
+多个功能可组合。读对应部分和官方入口。未列功能通过 `feature_map.md` 定位邻近机制。
 
-| 功能 | 必读入口 |
+| 功能 | 入口 |
 |---|---|
 | 配置、数值、语言、入口、modinfo | `mod_structure.md` §2/§4、`code_style.md` §1/§7 |
-| 新改 prefab、实体、组件、replica | `component_system.md`、`api_patterns.md` §1；构造、休眠或存档涉及 `engine_invariants.md` |
-| 事件、任务、休眠、生命周期、保存/恢复 | `component_system.md`、`engine_invariants.md`、`api_patterns.md` §3 |
-| 动作及地图右键 | `actions.md`；状态或预测涉及 `stategraphs.md` |
+| prefab、实体、组件、replica | `component_system.md`、`api_patterns.md` §1。构造与休眠另查 `engine_invariants.md` |
+| 事件、任务、休眠、存档与恢复 | `component_system.md`、`engine_invariants.md`、`api_patterns.md` §3 |
+| 动作、地图右键 | `actions.md`，从 `assets/main/actions.lua` 注册、转发到 `assets/postinit/componentactions.lua`。涉及状态或预测补读 `stategraphs.md` |
 | 状态图、移动预测 | `stategraphs.md` |
-| 联机、netvar、RPC、跨分片、客户端输入 | `api_patterns.md` §2–4；预测另读 `stategraphs.md` |
-| 物品、装备、物品栏、容器、UI/HUD | `items_ui.md`；物品图标读 `anim_symbols.md` §5 |
-| 配方、科技、制作、食物/烹饪 | `crafting.md`；图标读 `anim_symbols.md` §5 |
-| 生物、AI、brain、随从、宠物、坐骑 | `brain.md`；行为状态涉及 `stategraphs.md` |
-| 新角色、已有角色属性、出生物品、角色资源 | `characters.md`；技能树或资源组合对应专题 |
-| 战斗、游戏内武器、投射物、范围效果、buff、生存状态 | `combat.md`；按实际组件查源码 |
+| netvar、RPC、分片通信、客户端上报 | `api_patterns.md` §2–4，预测另读 `stategraphs.md` |
+| 物品、装备、库存、容器 | `items_ui.md`，图标读 `anim_symbols.md` §5 |
+| HUD、弹窗、Screen、控件、按键和焦点 | `ui_screens.md`，动态物品显示另读 `items_ui.md` |
+| 战利品、掉落、采集与额外产出 | `loot.md`，连续劳作另读 `actions.md` |
+| 配方、科技、制作、食物与烹饪 | `crafting.md`，图标读 `anim_symbols.md` §5 |
+| 生物、AI、brain、随从、宠物、坐骑 | `brain.md`，行为状态另读 `stategraphs.md` |
+| 新角色、已有角色属性、出生物品、角色资源 | `characters.md`，按需组合技能树与资源专题 |
+| 战斗、游戏内武器、投射物、范围效果、buff、生存状态 | `combat.md`，按实际组件查源码 |
 | 角色技能树 | `skilltree.md` |
 | 轮盘、施法、选点、角色或物品指令 | `spellwheel.md` |
-| 世界、地图、地皮、旧档改造、世界级事件、建筑、部署、农耕、海洋/船/钓鱼、洞穴/迁移、场景 | `worldgen.md`；涉及入口读 `mod_structure.md` §2–3 |
-| 动画、symbol、皮肤、特效、贴图、shader、音频/相机 | `anim_symbols.md` 对应章节（含动画解包、图集） |
-| 兼容层（用户要求或实际冲突）、多系统组织 | `compatibility.md`、`mod_structure.md` §6 按涉及内容选择 |
-| 签名、拼写、枚举、未知 API | `api_signatures.md` → 检索 `lsp-dst/`；行为和时序回官方源码 |
+| 世界、地图、地皮、旧档改造、事件、建筑、部署、农耕、海洋、船、钓鱼、洞穴、迁移、场景 | `worldgen.md`，涉及入口读 `mod_structure.md` §2–3 |
+| 动画、symbol、皮肤、特效、贴图、shader、音频、相机的运行时行为 | `anim_symbols.md` 对应章节 |
+| 制作、转换、打包、预览或检查资源 | 先读 [资源工具](references/asset_tools.md)，再按任务选图片、动画编辑、骨骼制作、音频或联合检查专题。处理现有包先回读真实名称。DST Mod Tool 使用成品 ZIP 或 Bank JSON，区分骨骼工程 JSON |
+| 控制台、用户命令与调试 | `troubleshooting.md`、`testing.md` 对应章节 |
+| 多系统组织或兼容层 | `mod_structure.md` §6、`compatibility.md`，按需选择 |
+| 签名、拼写、枚举、未知 API | `api_signatures.md`，优先当前源码 |
 
 ## 事实与源码
 
-- 先用 `scripts/locate_scripts.py` 识别游戏根目录、版本、官方源码和注解路径。
-- 签名、名称、字段、类型、枚举：先用 `references/lsp-dst/`（LuaCATS 注解）快速定位，具体导航见 `api_signatures.md`；实际用于实现时核对当前源码或引擎侧调用范例。
-- 行为、时序、端别、初始化、网络、兼容：查当前安装的 `data/databundles/scripts.zip` 的定义、调用者和相关原版实例。注解冲突或关键 hook/RPC/netvar/SG 回源码。优先当前游戏源码包，解包目录仅作备用或明确选定的历史快照。
-- 不编造 API、资源、bank/build/symbol；交付依据应来自本次查询的源码（文件、符号，按需注明实际行号）或明确证据。【经验】/【引擎侧经验】说明适用范围。无源码时注明行为尚未核实。
-- 不主动检索订阅模组库；点名的参考 mod 用于提取组织经验与机制线索，回官方实现核实，避免搬运第三方实现。
-- 自撰资料保留检索入口、非显而易见的引擎契约和通用工程范式；具体数值、字段、签名、状态和角色数据从当前源码与实际资源获取，参考文档以文件和符号定位，不维护固定源码行号、版本统计或重复的 API 手册。补充第三方经验时先确认它能改变通用开发决策，再核对官方实现。
+- 用 `scripts/locate_scripts.py --json` 定位游戏和源码。默认查当前 `data/databundles/scripts.zip`。外部 ZIP、解包快照按其实际来源确认版本，不能套用本机版本。无源码时说明未核实的行为，继续可完成的静态分析。
+- **沿真正生效的路径查证。** 从 mod 可调用入口追到实现、调用方和结果消费者。分清环境包装与内部函数、旧界面与 Redux、实体与组件、专服与有画面的主机。检查同名空实现、废弃警告、注册顺序和回调实参。
+- **区分尝试和成功。** 找出权威结算点、成功条件及拒绝路径。事件、动画和进入状态各自证明了什么，要查触发顺序。异步返回时复核对象、状态和本次请求仍有效。包装保留原参数、多返回值及副作用。
+- 引擎侧没有 Lua 定义时，核对同版本原版用例、资源与可复现结果。结论给本次核实的文件、符号及必要行号，区分源码、资源证据、经验和推断。
+- 不编造 API、资源或 bank/build/symbol。不主动检索订阅库。点名参考模组只提取机制与组织线索，再用原版实现核实。维护专题保留检索入口和易错契约，避免固定源码行号、版本统计和重复 API 表。
 
 ## 开发与交付
 
-1. **澄清与规划**：拆解全部功能，明确目标、触发、装备槽、允许/拒绝条件、材料/消耗、共享状态、存档、端别和资源；只问会实质改变方案的问题。默认 `all_clients_require_mod = true`，不主动新增配置、兼容层或美术，优先复用官方资源。局部修改保留无关结构；整体重构保留原玩法、配置、旧档和公开接口（用户明确要求的变更优先）。
-2. **选机制**：先查成功行为后的官方事件；需要改行为优先扩展/注册 API，再考虑包装或改类。明确服务端权威、共享声明、客户端表现，按实际 prefab/组件/SG 构造路径判断守卫，校验 RPC 与动作的权威结算，保持注册顺序一致。
-3. **编写**：新建或整体重构遵守工程结构。modmain 只导入 main，先 init；PrefabFiles/公共 Assets 集中 init，自建 prefab 正常从 scripts/prefabs 注册并声明自己的 assets；main 转发 postinit。官方已注册可用资源无需公共重复声明。独立中英文文件与 modinfo 的覆盖一致；三个入口按实际职责选择。具体写法见 `mod_structure.md` 与 `code_style.md`。
-4. **自检**：以最终代码逐项核对需求、实际加载与官方调用链。每个已实现或改动的功能回查对应专题和关键官方调用点，尤其区分主机与远端路径、状态与资源消费者；不要沿用规划阶段未经核实的结论。按 `workflow.md` §4 使用 `check_mod.py`（新建及整体重构加 `--new-mod`），明确未核实项。Lua 词法扫描和静态解析均不证明游戏运行正确。
-5. **交付**：提供可用模组、功能说明、已做的源码与静态检查及针对实际功能的游戏验收提示。游戏测试由使用者完成；出错回传第一条相关堆栈，按日志改根因。技术交流按用户表达和需要展开，不做能力问卷；默认值不替代明确需求。
+1. 拆解功能、触发、允许和拒绝条件、装备槽、消耗、状态归属、存档、端别与资源。只问实质改变方案的问题。新建默认写 `all_clients_require_mod = true`，按需求和可行性调整。不主动加配置、兼容层或美术。
+2. 附加行为先找成功后的事件，再评估扩展 API、实例包装或改类。共享声明与注册顺序两端一致，结算由服务端校验。按实际构造端和阶段设置守卫。
+3. 新建或整体重构时 `modmain` 按序导入 `main`，先 `init`。集中声明 PrefabFiles 和公共 Assets。自建 prefab 正常注册并声明局部资源。`main/` 负责声明和转发，hook 实现统一放 `postinit/`。独立中英文文件与 modinfo 语言覆盖一致。三个入口按职责选择。
+4. 以最终代码按 `workflow.md` §4 回查受影响功能、官方调用点和资源。运行 `check_mod.py`，新建及整体重构加 `--new-mod`。区分词法扫描、5.1 解析、资源提示与游戏运行。
+5. 按 `workflow.md` §5、`testing.md` 主动执行适用验证。核对实际加载版本、成功结果与关键失败路径。交付说明改动位置、可复现证据和未测边界，分开说明模拟玩家、真实客户端与外部服务。只把确需用户判断或操作的部分交给用户。
 
 ## 辅助工具
+
+以下在 skill 根目录运行，也可用脚本绝对路径。源码与静态检查使用 Python 标准库。像素处理和动画制作需要 Pillow，音频编译自动查找本机官方工具。资源脚本先输出到独立目录并回读，按用户目标决定是否接入模组。
 
 ```bash
 python scripts/locate_scripts.py --json
 python scripts/grep_source.py "符号名" --file "components/*.lua" -C 3
 python scripts/check_mod.py "<模组目录>" --new-mod --json
+python scripts/parse_log.py "<本次日志>" --json
+python scripts/locate_tools.py --json
+python scripts/check_assets.py "<模组目录>" --json
 python scripts/unpack_anim.py "<game_root>/data/anim/<名字>.zip" --summary
 ```
 
-工具仅依赖 Python 标准库。检索可显式传 `--game-root`、`--scripts-zip`、`--scripts-dir`（备用，历史研究用 `--snapshot`），解包器 `-o` 输出 JSON。无 Lua 5.1 解析器时检查器降级为词法扫描并明确未解析，方法与退出码见 `verification.md`。工具按需使用，不安装无关依赖。
+源码选择见 `api_signatures.md`。检查范围、退出码及工具回归见 `verification.md`。解包器 `-o` 仅新建 JSON 文件。
